@@ -1,1 +1,135 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>M.D. Memorial School ERP</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f2f5fa;color:#17243b}
+header{background:#102c54;color:white;padding:22px;text-align:center}
+header h2{margin:0}
+header p{margin:7px 0 0;color:#e9c66b}
+.container{max-width:500px;margin:35px auto;padding:15px}
+.card{background:white;padding:25px;border-radius:14px;box-shadow:0 4px 18px #0001}
+h3{margin-top:0;color:#102c54}
+input{width:100%;padding:13px;margin:9px 0;border:1px solid #ccd3df;border-radius:7px;font-size:16px}
+button{width:100%;padding:13px;background:#102c54;color:white;border:0;border-radius:7px;font-size:16px;margin-top:12px}
+button.secondary{background:#b58a30}
+#dashboard{display:none}
+.box{background:#fff;padding:18px;border-radius:10px;margin:12px 0}
+.small{color:#65738a;font-size:13px}
+#message{margin-top:12px;color:#b3261e}
+</style>
+</head>
+<body>
 
+<header>
+<h2>M.D. MEMORIAL SCHOOL</h2>
+<p>SCHOOL ERP MANAGEMENT SYSTEM</p>
+</header>
+
+<div class="container">
+
+<div class="card" id="login">
+<h3>Admin / Staff Login</h3>
+<p class="small">अपने स्कूल अकाउंट से Login करें।</p>
+<input id="email" type="email" placeholder="Email Address">
+<input id="password" type="password" placeholder="Password">
+<button onclick="loginUser()">Login</button>
+<div id="message"></div>
+</div>
+
+<div id="dashboard">
+<div class="box">
+<h3>Welcome to School ERP</h3>
+<p id="userEmail"></p>
+<p id="userRole"></p>
+</div>
+<div class="box">
+<h3>Dashboard</h3>
+<p>Student Management</p>
+<p>Class Management</p>
+<p>Fee Management</p>
+<p>Fee Receipts</p>
+<p>Pending Fees Reports</p>
+<p class="small">इन सुविधाओं को अगले चरण में जोड़ा जाएगा।</p>
+</div>
+<button class="secondary" onclick="logoutUser()">Logout</button>
+</div>
+
+</div>
+
+<script>
+const SUPABASE_URL = "https://kvelqlqblzlfygzafeiq.supabase.co";
+const SUPABASE_ANON_KEY = "PASTE_YOUR_PUBLISHABLE_KEY_HERE";
+
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY
+);
+
+async function loginUser(){
+  const email=document.getElementById("email").value.trim();
+  const password=document.getElementById("password").value;
+  const msg=document.getElementById("message");
+
+  if(!email || !password){
+    msg.textContent="Email और Password भरें।";
+    return;
+  }
+
+  msg.textContent="Login हो रहा है...";
+
+  const {data,error}=await db.auth.signInWithPassword({
+    email,password
+  });
+
+  if(error){
+    msg.textContent="Login नहीं हुआ: "+error.message;
+    return;
+  }
+
+  await showDashboard(data.user);
+}
+
+async function showDashboard(user){
+  const {data:roleData,error}=await db
+    .from("school_roles")
+    .select("role")
+    .eq("user_id",user.id)
+    .maybeSingle();
+
+  if(error || !roleData){
+    await db.auth.signOut();
+    document.getElementById("message").textContent=
+      "आपका School Role नहीं मिला। Admin से संपर्क करें।";
+    return;
+  }
+
+  document.getElementById("login").style.display="none";
+  document.getElementById("dashboard").style.display="block";
+  document.getElementById("userEmail").textContent=user.email;
+  document.getElementById("userRole").textContent=
+    "Your Role: "+roleData.role.toUpperCase();
+}
+
+async function logoutUser(){
+  await db.auth.signOut();
+  document.getElementById("dashboard").style.display="none";
+  document.getElementById("login").style.display="block";
+}
+
+async function checkSession(){
+  const {data}=await db.auth.getSession();
+  if(data.session){
+    await showDashboard(data.session.user);
+  }
+}
+
+checkSession();
+</script>
+
+</body>
+</html>
