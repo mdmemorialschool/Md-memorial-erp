@@ -4,7 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>M.D. Memorial School ERP</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.min.js"></script>
+
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f2f5fa;color:#17243b;font-family:Arial,sans-serif}
@@ -36,8 +38,6 @@ th{background:#f5f7fb}
 label{font-size:13px;font-weight:bold}
 .top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 #app{display:none}
-.actions{display:flex;gap:5px}
-.actions button{padding:7px 9px}
 .receipt{max-width:700px;margin:auto}
 @media(max-width:600px){
 .wrap{padding:7px}
@@ -52,6 +52,7 @@ body *{visibility:hidden}
 }
 </style>
 </head>
+
 <body>
 
 <header>
@@ -64,10 +65,13 @@ body *{visibility:hidden}
 <section id="loginCard" class="card" style="max-width:430px;margin:28px auto">
 <h3>Admin / Staff Login</h3>
 <p class="small">अपने स्कूल अकाउंट से Login करें।</p>
+
 <label>Email Address</label>
 <input id="email" type="email" autocomplete="username">
+
 <label>Password</label>
 <input id="password" type="password" autocomplete="current-password">
+
 <button id="loginBtn" style="width:100%" onclick="loginUser()">Login</button>
 <div id="loginMsg" class="msg"></div>
 </section>
@@ -102,12 +106,14 @@ body *{visibility:hidden}
 
 <section id="students" class="tab hidden">
 <div class="card">
+
 <div class="top">
 <h3>Student Management</h3>
 <button id="addBtn" onclick="newStudent()">+ नया विद्यार्थी</button>
 </div>
 
 <input id="studentSearch" placeholder="नाम / Admission No. / पिता का नाम खोजें" oninput="renderStudents()">
+
 <div id="studentMsg" class="msg"></div>
 
 <div class="tablewrap">
@@ -169,7 +175,10 @@ body *{visibility:hidden}
 
 <section id="classes" class="tab hidden">
 <div class="card">
+<div class="top">
 <h3>Class Management</h3>
+<button class="gray" onclick="loadClasses()">Refresh Classes</button>
+</div>
 <div id="classList">कक्षाएँ लोड हो रही हैं...</div>
 </div>
 </section>
@@ -177,7 +186,6 @@ body *{visibility:hidden}
 <section id="fees" class="tab hidden">
 <div class="card">
 <h3>Fee Collection</h3>
-<p class="small">यह मॉड्यूल ERP fee payments table का उपयोग करता है।</p>
 
 <label>विद्यार्थी चुनें</label>
 <select id="feeStudent"></select>
@@ -211,6 +219,7 @@ body *{visibility:hidden}
 <section id="reports" class="tab hidden">
 <div class="card">
 <h3>Fee Reports</h3>
+
 <div class="row">
 <div>
 <label>महीना चुनें</label>
@@ -238,129 +247,276 @@ body *{visibility:hidden}
 <tbody id="reportRows"></tbody>
 </table>
 </div>
+
 <div id="reportMsg" class="msg"></div>
 </div>
 </section>
 
 </main>
 </div>
+
 <script>
+/* SUPABASE CONNECTION */
+
 const SUPABASE_URL="https://kvelqlqblzlfygzafeiq.supabase.co";
+
 const SUPABASE_ANON_KEY="sb_publishable_Lakf0GOTDxy99a-iXqvBcg_mfaIM3vr";
 
-const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
-let currentRole=null,classes=[],students=[],payments=[];
+let db=null;
+let currentRole=null;
+let classes=[];
+let students=[];
+let payments=[];
+
 const $=id=>document.getElementById(id);
+
 const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
 
-function msg(id,t,ok=false){
-  $(id).textContent=t;
-  $(id).className=ok?"msg success":"msg";
+function msg(id,text,success=false){
+  $(id).textContent=text;
+  $(id).className=success?"msg success":"msg";
 }
-function esc(v){
-  return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function esc(value){
+  return String(value??"").replace(/[&<>"']/g,c=>({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#39;"
+  }[c]));
 }
+
+/* CONNECTION CHECK */
+
+function initializeApp(){
+  if(!window.supabase){
+    msg("loginMsg","Supabase library load नहीं हुई। Internet connection जाँचें और Refresh करें।");
+    return;
+  }
+
+  try{
+    db=window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_ANON_KEY
+    );
+  }catch(error){
+    msg("loginMsg","Supabase initialization error: "+error.message);
+    return;
+  }
+
+  checkSession();
+}
+
+/* NAVIGATION */
+
 function tab(id){
   document.querySelectorAll(".tab").forEach(x=>x.classList.add("hidden"));
   $(id).classList.remove("hidden");
+
   if(id==="reports"){
     $("reportMonth").value ||= new Date().toISOString().slice(0,7);
     loadReports();
   }
 }
+
+/* LOGIN */
+
 async function loginUser(){
-  let email=$("email").value.trim(),password=$("password").value;
-  if(!email||!password){msg("loginMsg","Email और Password भरें।");return}
-  $("loginBtn").disabled=true;
-  msg("loginMsg","Login हो रहा है...");
-  let {data,error}=await db.auth.signInWithPassword({email,password});
-  $("loginBtn").disabled=false;
-  if(error){msg("loginMsg","Login नहीं हुआ: "+error.message);return}
-  await start(data.user);
-}
-async function start(user){
-  let {data,error}=await db.from("school_roles").select("role").eq("user_id",user.id).maybeSingle();
-  if(error||!data){
-    await db.auth.signOut();
-    msg("loginMsg","School role नहीं मिला: "+(error?.message||"Admin से संपर्क करें।"));
+
+  if(!db){
+    msg("loginMsg","Supabase connection तैयार नहीं है।");
     return;
   }
+
+  let email=$("email").value.trim();
+  let password=$("password").value;
+
+  if(!email||!password){
+    msg("loginMsg","Email और Password भरें।");
+    return;
+  }
+
+  $("loginBtn").disabled=true;
+  msg("loginMsg","Login हो रहा है...");
+
+  try{
+    const {data,error}=await db.auth.signInWithPassword({
+      email,
+      password
+    });
+
+    $("loginBtn").disabled=false;
+
+    if(error){
+      msg("loginMsg","Login Error: "+error.message);
+      return;
+    }
+
+    await start(data.user);
+
+  }catch(error){
+    $("loginBtn").disabled=false;
+    msg("loginMsg","Connection Error: "+error.message);
+  }
+}
+
+/* USER ROLE */
+
+async function start(user){
+
+  const {data,error}=await db
+    .from("school_roles")
+    .select("role")
+    .eq("user_id",user.id)
+    .maybeSingle();
+
+  if(error||!data){
+    await db.auth.signOut();
+    msg("loginMsg","School role Error: "+(error?.message||"Admin से संपर्क करें।"));
+    return;
+  }
+
   currentRole=String(data.role||"").trim().toLowerCase();
+
   $("loginCard").classList.add("hidden");
   $("app").style.display="block";
+
   $("who").textContent=user.email;
   $("role").textContent="Your Role: "+currentRole.toUpperCase();
+
   $("addBtn").style.display=currentRole==="admin"?"inline-block":"none";
+
   await loadAll();
   tab("dashboard");
 }
+
+/* LOAD DATA */
+
 async function loadAll(){
   await loadClasses();
   await loadStudents();
   await loadPayments();
 }
+
+/* CLASSES */
+
 async function loadClasses(){
-  const select=$("classId");
-  select.innerHTML='<option value="">कक्षाएँ लोड हो रही हैं...</option>';
+
+  $("classId").innerHTML='<option value="">कक्षाएँ लोड हो रही हैं...</option>';
   $("classList").textContent="कक्षाएँ लोड हो रही हैं...";
-  const {data,error}=await db.from("classes").select("id,class_name").order("id");
+
+  const {data,error}=await db
+    .from("classes")
+    .select("id,class_name")
+    .order("id");
 
   if(error){
     classes=[];
-    select.innerHTML='<option value="">कक्षाएँ लोड नहीं हुईं</option>';
-    $("classList").textContent="Error: "+error.message;
+    $("classId").innerHTML='<option value="">कक्षाएँ लोड नहीं हुईं</option>';
+    $("classList").textContent="Database Error: "+error.message;
     $("totalClasses").textContent="0";
     return;
   }
 
   classes=data||[];
+
   $("totalClasses").textContent=classes.length;
-  select.innerHTML='<option value="">कक्षा चुनें</option>'+
-    classes.map(c=>`<option value="${esc(c.id)}">${esc(c.class_name)}</option>`).join("");
+
+  $("classId").innerHTML=
+    '<option value="">कक्षा चुनें</option>'+
+    classes.map(c=>
+      `<option value="${esc(c.id)}">${esc(c.class_name)}</option>`
+    ).join("");
 
   $("classList").innerHTML=classes.length
-    ?classes.map(c=>`<span class="stat" style="display:inline-block;margin:5px">${esc(c.class_name)}</span>`).join("")
+    ?classes.map(c=>
+      `<span class="stat" style="display:inline-block;margin:5px">${esc(c.class_name)}</span>`
+    ).join("")
     :"Supabase में कोई कक्षा उपलब्ध नहीं है।";
 }
+
+/* STUDENTS */
+
 async function loadStudents(){
-  let {data,error}=await db.from("students")
+
+  const {data,error}=await db
+    .from("students")
     .select("id,admission_no,student_name,father_name,mobile,class_id,monthly_fee,admission_date,status")
     .order("student_name");
 
-  if(error){msg("studentMsg","विद्यार्थी लोड नहीं हुए: "+error.message);return}
+  if(error){
+    msg("studentMsg","विद्यार्थी लोड नहीं हुए: "+error.message);
+    return;
+  }
+
   students=data||[];
+
   $("totalStudents").textContent=students.length;
-  $("activeStudents").textContent=students.filter(s=>String(s.status).toLowerCase()==="active").length;
-  $("feeStudent").innerHTML='<option value="">विद्यार्थी चुनें</option>'+
-    students.map(s=>`<option value="${esc(s.id)}">${esc(s.admission_no)} - ${esc(s.student_name)}</option>`).join("");
+
+  $("activeStudents").textContent=
+    students.filter(s=>String(s.status).toLowerCase()==="active").length;
+
+  $("feeStudent").innerHTML=
+    '<option value="">विद्यार्थी चुनें</option>'+
+    students.map(s=>
+      `<option value="${esc(s.id)}">${esc(s.admission_no)} - ${esc(s.student_name)}</option>`
+    ).join("");
+
   renderStudents();
 }
+
 function cname(id){
   return classes.find(c=>String(c.id)===String(id))?.class_name||"—";
 }
-function renderStudents(){
-  let q=$("studentSearch").value.toLowerCase().trim();
-  let a=students.filter(s=>[s.admission_no,s.student_name,s.father_name]
-    .some(v=>String(v||"").toLowerCase().includes(q)));
 
-  $("studentRows").innerHTML=a.length?a.map(s=>`<tr>
-    <td>${esc(s.admission_no)}</td><td>${esc(s.student_name)}</td>
-    <td>${esc(s.father_name)}</td><td>${esc(s.mobile||"—")}</td>
-    <td>${esc(cname(s.class_id))}</td><td>${money(s.monthly_fee)}</td>
-    <td>${esc(s.status)}</td>
-    <td>${currentRole==="admin"?`<button class="alt" onclick="editStudent('${esc(s.id)}')">Edit</button>`:"View only"}</td>
-  </tr>`).join(""):'<tr><td colspan="8">कोई रिकॉर्ड नहीं मिला।</td></tr>';
+function renderStudents(){
+
+  let q=$("studentSearch").value.toLowerCase().trim();
+
+  let result=students.filter(s=>
+    [s.admission_no,s.student_name,s.father_name]
+    .some(v=>String(v||"").toLowerCase().includes(q))
+  );
+
+  $("studentRows").innerHTML=result.length
+    ?result.map(s=>`
+      <tr>
+        <td>${esc(s.admission_no)}</td>
+        <td>${esc(s.student_name)}</td>
+        <td>${esc(s.father_name)}</td>
+        <td>${esc(s.mobile||"—")}</td>
+        <td>${esc(cname(s.class_id))}</td>
+        <td>${money(s.monthly_fee)}</td>
+        <td>${esc(s.status)}</td>
+        <td>${currentRole==="admin"
+          ?`<button class="alt" onclick="editStudent('${esc(s.id)}')">Edit</button>`
+          :"View only"}
+        </td>
+      </tr>
+    `).join("")
+    :'<tr><td colspan="8">कोई रिकॉर्ड नहीं मिला।</td></tr>';
 }
+
+/* ADD STUDENT */
+
 function newStudent(){
+
   $("studentForm").reset();
   $("sid").value="";
   $("studentFormTitle").textContent="नया विद्यार्थी जोड़ें";
+
   $("studentFormCard").classList.remove("hidden");
+
   msg("studentFormMsg","");
 }
+
 function editStudent(id){
+
   let s=students.find(x=>String(x.id)===String(id));
+
   if(!s)return;
+
   $("sid").value=s.id;
   $("adm").value=s.admission_no;
   $("sname").value=s.student_name;
@@ -370,17 +526,27 @@ function editStudent(id){
   $("monthly").value=s.monthly_fee;
   $("adate").value=s.admission_date||"";
   $("status").value=s.status||"active";
+
   $("studentFormTitle").textContent="विद्यार्थी Edit करें";
   $("studentFormCard").classList.remove("hidden");
 }
+
 function hideStudentForm(){
   $("studentFormCard").classList.add("hidden");
 }
-async function saveStudent(e){
-  e.preventDefault();
-  if(currentRole!=="admin")return;
 
-  let r={
+/* SAVE STUDENT */
+
+async function saveStudent(e){
+
+  e.preventDefault();
+
+  if(currentRole!=="admin"){
+    msg("studentFormMsg","केवल Admin विद्यार्थी जोड़ सकता है।");
+    return;
+  }
+
+  let record={
     admission_no:$("adm").value.trim(),
     student_name:$("sname").value.trim(),
     father_name:$("fname").value.trim(),
@@ -392,105 +558,236 @@ async function saveStudent(e){
   };
 
   $("studentSave").disabled=true;
+
   let id=$("sid").value;
-  let res=id
-    ?await db.from("students").update(r).eq("id",id)
-    :await db.from("students").insert(r);
+
+  let result=id
+    ?await db.from("students").update(record).eq("id",id)
+    :await db.from("students").insert(record);
+
   $("studentSave").disabled=false;
 
-  if(res.error){msg("studentFormMsg","सेव नहीं हुआ: "+res.error.message);return}
-  msg("studentFormMsg","विद्यार्थी सेव हो गया।",true);
-  await loadStudents();
-  setTimeout(hideStudentForm,600);
-}
-async function loadPayments(){
-  let {data,error}=await db.from("erp_fee_payments").select("*");
-  if(error){
-    payments=[];
-    $("totalCollected").textContent="सेटअप बाकी";
+  if(result.error){
+    msg("studentFormMsg","Save Error: "+result.error.message);
     return;
   }
-  payments=data||[];
-  $("totalCollected").textContent=money(payments.reduce((n,p)=>n+Number(p.amount||0),0));
+
+  msg("studentFormMsg","विद्यार्थी सफलतापूर्वक सेव हो गया।",true);
+
+  await loadStudents();
+
+  setTimeout(hideStudentForm,700);
 }
+
+/* FEE PAYMENTS */
+
+async function loadPayments(){
+
+  const {data,error}=await db
+    .from("erp_fee_payments")
+    .select("*");
+
+  if(error){
+    payments=[];
+    $("totalCollected").textContent="लोड नहीं हुआ";
+    return;
+  }
+
+  payments=data||[];
+
+  let total=payments.reduce(
+    (sum,p)=>sum+Number(p.amount||0),0
+  );
+
+  $("totalCollected").textContent=money(total);
+}
+
+/* COLLECT FEE */
+
 async function collectFee(){
-  if(currentRole!=="admin"){msg("feeMsg","केवल Admin फीस जमा कर सकता है।");return}
+
+  if(currentRole!=="admin"){
+    msg("feeMsg","केवल Admin फीस जमा कर सकता है।");
+    return;
+  }
 
   let sid=$("feeStudent").value;
   let amount=Number($("feeAmount").value);
   let month=$("feeMonth").value;
-  let date=$("feeDate").value||new Date().toISOString().slice(0,10);
-  let mode=$("feeMode").value;
-  let s=students.find(x=>String(x.id)===sid);
 
-  if(!s||!amount||amount<=0||!month){
-    msg("feeMsg","विद्यार्थी, सही राशि और महीना भरें।");return;
+  let date=$("feeDate").value||
+    new Date().toISOString().slice(0,10);
+
+  let mode=$("feeMode").value;
+
+  let student=students.find(s=>String(s.id)===String(sid));
+
+  if(!student||!amount||amount<=0||!month){
+    msg("feeMsg","विद्यार्थी, सही राशि और महीना भरें।");
+    return;
   }
 
   $("collectBtn").disabled=true;
-  let {data,error}=await db.from("erp_fee_payments")
-    .insert({student_id:s.id,amount,fee_month:month,payment_date:date,payment_mode:mode})
-    .select().single();
+
+  const {data,error}=await db
+    .from("erp_fee_payments")
+    .insert({
+      student_id:student.id,
+      amount:amount,
+      fee_month:month,
+      payment_date:date,
+      payment_mode:mode
+    })
+    .select()
+    .single();
+
   $("collectBtn").disabled=false;
 
-  if(error){msg("feeMsg","फीस सेव नहीं हुई: "+error.message);return}
+  if(error){
+    msg("feeMsg","Fee Error: "+error.message);
+    return;
+  }
 
   msg("feeMsg","फीस सफलतापूर्वक जमा हुई।",true);
-  $("receiptContent").innerHTML=`<div class="print-area">
-    <h2 style="text-align:center">M.D. MEMORIAL SCHOOL</h2>
-    <h3 style="text-align:center">FEE RECEIPT</h3><hr>
-    <p><b>Receipt No:</b> ${esc(data.id)}</p>
-    <p><b>Date:</b> ${esc(date)}</p>
-    <p><b>Admission No:</b> ${esc(s.admission_no)}</p>
-    <p><b>Student:</b> ${esc(s.student_name)}</p>
-    <p><b>Father:</b> ${esc(s.father_name)}</p>
-    <p><b>Class:</b> ${esc(cname(s.class_id))}</p>
-    <p><b>Fee Month:</b> ${esc(month)}</p>
-    <p><b>Amount Paid:</b> ${money(amount)}</p>
-    <p><b>Payment Mode:</b> ${esc(mode)}</p><hr>
-    <p style="text-align:right">Authorized Signature</p></div>`;
+
+  $("receiptContent").innerHTML=`
+    <div class="print-area">
+      <h2 style="text-align:center">M.D. MEMORIAL SCHOOL</h2>
+      <h3 style="text-align:center">FEE RECEIPT</h3>
+      <hr>
+      <p><b>Receipt No:</b> ${esc(data.id)}</p>
+      <p><b>Date:</b> ${esc(date)}</p>
+      <p><b>Admission No:</b> ${esc(student.admission_no)}</p>
+      <p><b>Student:</b> ${esc(student.student_name)}</p>
+      <p><b>Father:</b> ${esc(student.father_name)}</p>
+      <p><b>Class:</b> ${esc(cname(student.class_id))}</p>
+      <p><b>Fee Month:</b> ${esc(month)}</p>
+      <p><b>Amount Paid:</b> ${money(amount)}</p>
+      <p><b>Payment Mode:</b> ${esc(mode)}</p>
+      <hr>
+      <p style="text-align:right">Authorized Signature</p>
+    </div>
+  `;
+
   $("receiptBox").classList.remove("hidden");
+
   await loadPayments();
 }
+
+/* FEE REPORT */
+
 async function loadReports(){
+
   let month=$("reportMonth").value;
+
   if(!month)return;
 
-  let {data,error}=await db.from("erp_fee_payments")
-    .select("student_id,amount,fee_month").eq("fee_month",month);
-  if(error){msg("reportMsg","रिपोर्ट नहीं खुली: "+error.message);return}
+  const {data,error}=await db
+    .from("erp_fee_payments")
+    .select("student_id,amount,fee_month")
+    .eq("fee_month",month);
+
+  if(error){
+    msg("reportMsg","Report Error: "+error.message);
+    return;
+  }
 
   let paid={};
-  (data||[]).forEach(p=>paid[p.student_id]=(paid[p.student_id]||0)+Number(p.amount));
-  let total=(data||[]).reduce((a,p)=>a+Number(p.amount),0);
-  let due=students.filter(s=>String(s.status).toLowerCase()==="active")
-    .reduce((a,s)=>a+Math.max(0,Number(s.monthly_fee)-Number(paid[s.id]||0)),0);
 
-  $("reportSummary").innerHTML=`<div class="stat">इस महीने जमा<strong>${money(total)}</strong></div>
-    <div class="stat">अनुमानित बाकी<strong>${money(due)}</strong></div>`;
+  (data||[]).forEach(p=>{
+    paid[p.student_id]=(paid[p.student_id]||0)+Number(p.amount);
+  });
 
-  $("reportRows").innerHTML=students.filter(s=>String(s.status).toLowerCase()==="active")
-    .map(s=>{
-      let p=paid[s.id]||0;
-      return `<tr><td>${esc(s.admission_no)}</td><td>${esc(s.student_name)}</td>
-      <td>${esc(cname(s.class_id))}</td><td>${money(s.monthly_fee)}</td>
-      <td>${money(p)}</td><td>${money(Math.max(0,Number(s.monthly_fee)-p))}</td></tr>`;
-    }).join("");
+  let total=(data||[]).reduce(
+    (sum,p)=>sum+Number(p.amount),0
+  );
 
-  msg("reportMsg","नोट: बाकी राशि मासिक फीस के आधार पर अनुमानित है; अन्य शुल्क/छूट इसमें शामिल नहीं हैं।");
+  let active=students.filter(
+    s=>String(s.status).toLowerCase()==="active"
+  );
+
+  let due=active.reduce((sum,s)=>
+    sum+Math.max(
+      0,
+      Number(s.monthly_fee)-Number(paid[s.id]||0)
+    ),0
+  );
+
+  $("reportSummary").innerHTML=`
+    <div class="stat">
+      इस महीने जमा
+      <strong>${money(total)}</strong>
+    </div>
+    <div class="stat">
+      अनुमानित बाकी
+      <strong>${money(due)}</strong>
+    </div>
+  `;
+
+  $("reportRows").innerHTML=active.map(s=>{
+
+    let p=paid[s.id]||0;
+
+    return `
+      <tr>
+        <td>${esc(s.admission_no)}</td>
+        <td>${esc(s.student_name)}</td>
+        <td>${esc(cname(s.class_id))}</td>
+        <td>${money(s.monthly_fee)}</td>
+        <td>${money(p)}</td>
+        <td>${money(Math.max(0,Number(s.monthly_fee)-p))}</td>
+      </tr>
+    `;
+  }).join("");
+
+  msg(
+    "reportMsg",
+    "नोट: बाकी राशि मासिक फीस के आधार पर अनुमानित है। अन्य शुल्क और छूट शामिल नहीं हैं।"
+  );
 }
+
+/* LOGOUT */
+
 async function logoutUser(){
+
   await db.auth.signOut();
+
   currentRole=null;
+
   $("app").style.display="none";
   $("loginCard").classList.remove("hidden");
+
   $("password").value="";
 }
+
+/* SESSION */
+
 async function checkSession(){
-  let {data}=await db.auth.getSession();
-  if(data.session)await start(data.session.user);
+
+  if(!db)return;
+
+  const {data,error}=await db.auth.getSession();
+
+  if(error){
+    msg("loginMsg","Session Error: "+error.message);
+    return;
+  }
+
+  if(data.session){
+    await start(data.session.user);
+  }
 }
+
+/* DATE DEFAULTS */
+
 $("feeDate").value=new Date().toISOString().slice(0,10);
 $("feeMonth").value=new Date().toISOString().slice(0,7);
-checkSession();
-</script></body></html>
+$("reportMonth").value=new Date().toISOString().slice(0,7);
+
+/* START */
+
+initializeApp();
+
+</script>
+</body>
+</html>
